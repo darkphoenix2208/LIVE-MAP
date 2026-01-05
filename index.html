@@ -1,0 +1,693 @@
+<!DOCTYPE html>
+<html lang="">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>My Mappls Map</title>
+
+    <link rel="stylesheet" href="https://apis.mappls.com/advancedmaps/api/v1.0/css/map.css" />
+    <script src="https://apis.mappls.com/advancedmaps/api/v1.0/map_sdk?layer=vector&plugin=drawing"></script>
+    <style>
+        html, body { height: 100%; margin: 0; padding: 0; font-family: Arial, sans-serif; }
+        #mapid { height: 100%; width: 100%; z-index: 0; }
+        .info-box {
+            position: absolute; bottom: 10px; left: 10px;
+            background: rgba(255, 255, 255, 0.9); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+            padding: 10px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+            z-index: 10; max-width: 320px; max-height: 80vh; overflow-y: auto;
+        }
+        .info-box input[type="text"], .info-box input[type="number"] { width: calc(100% - 16px); padding: 5px; margin-bottom: 5px; box-sizing: border-box;}
+        .info-box button { padding: 5px 10px; cursor: pointer; margin-top: 5px; margin-right: 5px; }
+        .info-box hr { margin: 10px 0; }
+        .info-box details > summary { cursor: pointer; font-weight: bold; margin-bottom: 5px; }
+        .info-box label { display: block; margin-top: 8px; }
+        .info-box select { margin-left: 5px; padding: 3px;}
+        /* Style for Mappls drawing controls if needed */
+        .mappls-drawing-toolbar { top: 10px; left: 10px; }
+    </style>
+</head>
+
+<body>
+
+    <div id="mapid"></div>
+
+    <div class="info-box">
+        <details open>
+            <summary>My Location</summary>
+            Latitude: <span id="lat">Locating...</span>&deg;<br />
+            Longitude: <span id="long">Locating...</span>&deg;<br />
+            Accuracy: <span id="acc">---</span> meters
+        </details>
+
+        <hr>
+
+        <details>
+            <summary>Search & Go To</summary>
+            <div class="search-box">
+                <input type="text" id="search-input" placeholder="Search Mappls...">
+                <button id="search-button">Go</button>
+                 <ul id="suggestions" style="list-style: none; padding: 0; margin: 5px 0; background: white; border: 1px solid #ccc; max-height: 100px; overflow-y: auto;"></ul>
+            </div>
+            <div style="margin-top: 10px;">
+                <input type="number" id="goto-lat" placeholder="Latitude">
+                <input type="number" id="goto-lon" placeholder="Longitude">
+                <button id="goto-coords-btn">Go to Coords</button>
+            </div>
+        </details>
+
+        <hr>
+
+        <details>
+            <summary>Saved Points</summary>
+            <button id="add-point-btn">Add a Custom Point</button>
+            <button id="clear-points-btn" style="background-color: #d9534f;">Clear All</button>
+            <div id="icon-select-div" style="display: none; margin-top: 5px;">
+                 Icon Color:
+                 <select id="marker-color-select">
+                    <option value="#007bff">Blue (Default)</option>
+                    <option value="#dc3545">Red</option>
+                    <option value="#28a745">Green</option>
+                    <option value="#ffc107">Yellow</option>
+                 </select>
+            </div>
+        </details>
+
+        <hr>
+
+        <details>
+            <summary>Routing</summary>
+            <div class="routing-box">
+                <b>Find a Route:</b>
+                <input type="text" id="route-start" placeholder="Start location">
+                 <ul id="route-start-suggestions" style="list-style: none; padding: 0; margin: 5px 0; background: white; border: 1px solid #ccc; max-height: 60px; overflow-y: auto;"></ul>
+                <input type="text" id="route-end" placeholder="End location">
+                 <ul id="route-end-suggestions" style="list-style: none; padding: 0; margin: 5px 0; background: white; border: 1px solid #ccc; max-height: 60px; overflow-y: auto;"></ul>
+                <button id="route-button">Get Route</button>
+                <div id="route-info" style="margin-top: 5px; font-size: 0.9em;"></div>
+            </div>
+        </details>
+
+        <hr>
+
+        <details>
+           <summary>Points of Interest (POI)</summary>
+           <input type="text" id="poi-category" placeholder="e.g., restaurant, atm, petrol pump">
+           <button id="find-poi-btn">Find Near Map Center</button>
+            <ul id="poi-results" style="list-style: none; padding: 0; margin: 5px 0; max-height: 100px; overflow-y: auto;"></ul>
+        </details>
+
+        <hr>
+         <details>
+            <summary>Weather Opacity</summary>
+             <input type="range" id="weather-opacity" min="0" max="100" value="70">
+        </details>
+
+
+    </div> <script>
+    // --- 1. SETUP & API KEYS ---
+    // Get HTML elements
+    const latSpan = document.getElementById('lat');
+    const longSpan = document.getElementById('long');
+    const accSpan = document.getElementById('acc');
+    const searchInput = document.getElementById('search-input');
+    const searchButton = document.getElementById('search-button');
+    const suggestionsList = document.getElementById('suggestions');
+    const addPointBtn = document.getElementById('add-point-btn');
+    const clearPointsBtn = document.getElementById('clear-points-btn');
+    const routeStartInput = document.getElementById('route-start');
+    const routeEndInput = document.getElementById('route-end');
+    const routeButton = document.getElementById('route-button');
+    const routeInfoDiv = document.getElementById('route-info');
+    const routeStartSuggestions = document.getElementById('route-start-suggestions');
+    const routeEndSuggestions = document.getElementById('route-end-suggestions');
+    const gotoLatInput = document.getElementById('goto-lat');
+    const gotoLonInput = document.getElementById('goto-lon');
+    const gotoCoordsBtn = document.getElementById('goto-coords-btn');
+    const poiCategoryInput = document.getElementById('poi-category');
+    const findPoiBtn = document.getElementById('find-poi-btn');
+    const poiResultsList = document.getElementById('poi-results');
+    const weatherOpacitySlider = document.getElementById('weather-opacity');
+    const iconSelectDiv = document.getElementById('icon-select-div');
+    const markerColorSelect = document.getElementById('marker-color-select');
+
+
+    // --- !!! IMPORTANT: PASTE YOUR MAPPLS KEYS HERE !!! ---
+    mappls.key = "YOUR_MAPPLS_REST_API_KEY"; // Replace with your REST API Key
+    mappls.setRestKey = mappls.key; // Set REST Key for services
+
+    // Map variables
+    let map;
+    let userMarker = null;
+    let firstFix = true;
+    let isAddPointMode = false;
+    let customMarkers = []; // Holds Mappls Marker objects
+    let savedMarkersLayer = new mappls.Layer("savedMarkers"); // Layer for saved points
+    let poiLayer = new mappls.Layer("poiLayer"); // Layer for POIs
+    let routeLayer = new mappls.Layer("routeLayer"); // Layer for Route
+    let drawnItems = new mappls.Layer("drawnItems"); // Layer for Drawings
+    let trackingLayer = new mappls.Layer("trackingLayer"); // Layer for Tracking Demo
+    let weatherLayer = null; // Variable for weather layer
+    let drawingManager = null; // Variable for drawing manager
+
+
+    // --- 2. MAP INITIALIZATION ---
+    function initializeMap() {
+        map = new mappls.Map('mapid', {
+            center: [20, 77], zoom: 4
+        });
+
+        map.on("load", function() {
+            console.log("Mappls map loaded.");
+            
+            // Add Scale Control
+            new mappls.ScaleControl({ maxWidth: 100, unit: 'metric' }).addTo(map);
+
+            // Add Layer Control (Built-in)
+            new mappls.LayerControl({ position: 'topright' }).addTo(map);
+
+            // Add Drawing Manager
+            drawingManager = new mappls.DrawingManager({
+                position: 'topleft', // Position controls on map
+                drawingControl: true, // Show drawing buttons
+                drawingControlOptions: {
+                    marker: false, // Use our custom point add button
+                    polygon: true,
+                    polyline: true,
+                    rectangle: true,
+                    circle: true
+                },
+                editControl: true, // Show edit/delete buttons
+                layer: drawnItems // Draw on this layer
+            });
+            map.addControl(drawingManager);
+            map.addLayer(drawnItems); // Add layer to map
+
+            // Handle drawing creation
+            drawingManager.on('drawcreate', function(e) {
+                 console.log("Shape drawn:", e.geojson);
+                 // The shape is automatically added to the 'drawnItems' layer
+                 // Could save e.geojson to localStorage if needed
+            });
+             drawingManager.on('drawedit', function(e) {
+                 console.log("Shape edited:", e.geojson);
+             });
+             drawingManager.on('drawdelete', function(e) {
+                 console.log("Shape deleted:", e.geojson);
+             });
+
+
+            // Add our custom layers to the map
+            map.addLayer(savedMarkersLayer);
+            map.addLayer(poiLayer);
+            map.addLayer(routeLayer);
+            map.addLayer(trackingLayer);
+
+            // Add Weather Layer
+            addWeatherLayer();
+
+            // Load saved markers from localStorage
+            loadSavedMarkers();
+
+            // Start Geolocation
+            startGeolocation();
+
+             // Setup Event Listeners after map loads
+            setupEventListeners();
+        });
+    }
+
+    // --- Add Weather Layer ---
+    function addWeatherLayer(){
+        // OpenWeatherMap Tile Layer URL
+        const owmUrl = `https://tile.openweathermap.org/map/clouds_new/{z}/{x}/{y}.png?appid=${owmApiKey}`; // Replace with your key if needed
+
+        weatherLayer = new mappls.TileLayer('weather', { // Unique ID 'weather'
+                tiles: [owmUrl],
+                tileSize: 256,
+                attribution: '© OpenWeatherMap'
+            });
+
+        map.addLayer(weatherLayer);
+        setWeatherOpacity(); // Set initial opacity
+
+        // Add to map's layer switcher (requires manual addition after map load)
+        // Find the layer control and add it - this is a bit hacky, might need better way
+        map.controls.forEach(control => {
+            if (control instanceof mappls.LayerControl) {
+                 control.addOverlay(weatherLayer, "Weather (Clouds)");
+            }
+        });
+    }
+
+    function setWeatherOpacity() {
+       const opacityValue = parseInt(weatherOpacitySlider.value) / 100;
+       if (weatherLayer) {
+           // Mappls TileLayer might not have direct setOpacity, check SDK docs
+           // This is a common way in other libraries, try it:
+            try { weatherLayer.setOpacity(opacityValue); } catch(e) { console.warn("setOpacity might not be supported directly on Mappls TileLayer"); }
+            // If the above fails, you might need to manage opacity via CSS or recreating the layer
+       }
+    }
+
+
+    // --- 3. GEOLOCATION ---
+    function startGeolocation() {
+        if (navigator.geolocation) {
+            const geoOptions = { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 };
+            navigator.geolocation.watchPosition(
+                (position) => {
+                    const lat = position.coords.latitude;
+                    const lng = position.coords.longitude;
+                    const accuracy = position.coords.accuracy;
+                    const currentPos = [lat, lng];
+
+                    latSpan.textContent = lat.toFixed(6);
+                    longSpan.textContent = lng.toFixed(6);
+                    accSpan.textContent = accuracy.toFixed(1);
+
+                    if (userMarker === null) {
+                        userMarker = new mappls.Marker({
+                            position: currentPos, map: map, fitbounds: false,
+                            title: `You are here! (Accuracy: ${accuracy.toFixed(1)}m)`
+                        });
+                        map.setCenter(currentPos); map.setZoom(16);
+                    } else {
+                        userMarker.setPosition(currentPos);
+                        userMarker.properties.title = `You are here! (Accuracy: ${accuracy.toFixed(1)}m)`;
+                    }
+                },
+                (error) => {
+                    console.error("Error getting location:", error.message);
+                    latSpan.textContent = "Not available";
+                    longSpan.textContent = "Not available";
+                    if(firstFix) alert(`ERROR getting location: ${error.message}`);
+                    firstFix = false; // Prevent repeated alerts
+                },
+                geoOptions
+            );
+        } else { alert("Geolocation not supported."); }
+    }
+
+    // --- 4. MAP CLICK & SAVING LOGIC ---
+    function handleMapClick(e) {
+        // e contains lat, lng under e.lngLat object for Mappls
+        const lat = e.lngLat.lat;
+        const lng = e.lngLat.lng;
+
+        if (isAddPointMode) {
+            // --- SAVE POINT MODE ---
+            const note = prompt("Enter a name/note for this point:");
+            if (note) {
+                const selectedColor = markerColorSelect.value;
+                const newMarker = new mappls.Marker({
+                    position: [lat, lng],
+                    map: map,
+                    fitbounds: false,
+                    title: note,
+                    icon_options: { // Use Mappls icon options for color
+                        color: selectedColor, // e.g., '#dc3545' for red
+                        // You can explore other icon options in Mappls docs
+                    }
+                });
+                savedMarkersLayer.add(newMarker); // Add to the Mappls layer
+                customMarkers.push(newMarker);
+                saveMarkersToLocalStorage();
+            }
+            // Reset add point mode
+            isAddPointMode = false;
+            addPointBtn.innerText = "Add a Custom Point";
+            addPointBtn.style.backgroundColor = "";
+            iconSelectDiv.style.display = 'none';
+
+        } else {
+            // --- FIND ADDRESS MODE ---
+             const loadingPopup = new mappls.Popup({ closeButton: false, closeOnClick: false })
+                .setLngLat([lng, lat])
+                .setHTML("Finding info...")
+                .addTo(map);
+
+            mappls.services.reverseGeocode({ lat: lat, lng: lng }, function(err, response) {
+                 loadingPopup.remove(); // Remove loading popup
+                 let content = "Address not found.";
+                 if (err) {
+                     console.error("Mappls Reverse Geocode Error:", err);
+                 } else if (response && response.results && response.results.length > 0) {
+                     content = response.results[0].formatted_address;
+                     // Add country info if available (Mappls provides it directly)
+                     content += `<hr style="margin: 5px 0;"><b>${response.results[0].country || ''}</b>`;
+                 }
+                 // Show final popup
+                  new mappls.Popup()
+                      .setLngLat([lng, lat])
+                      .setHTML(content)
+                      .addTo(map);
+            });
+        }
+    }
+
+    // --- LocalStorage Helpers ---
+    function saveMarkersToLocalStorage() {
+        const savedData = customMarkers.map(m => ({
+            lat: m.getPosition().lat,
+            lng: m.getPosition().lng,
+            note: m.properties?.title || '',
+            color: m.properties?.icon_options?.color || '#007bff' // Save color
+        }));
+        localStorage.setItem('myMapplsMarkers', JSON.stringify(savedData));
+    }
+
+    function loadSavedMarkers() {
+        const savedData = JSON.parse(localStorage.getItem('myMapplsMarkers')) || [];
+        savedMarkersLayer.clear(); // Clear existing markers on the layer first
+        customMarkers = []; // Clear the array
+        savedData.forEach(data => {
+            const marker = new mappls.Marker({
+                position: [data.lat, data.lng],
+                map: map,
+                fitbounds: false,
+                title: data.note,
+                icon_options: { color: data.color }
+            });
+            savedMarkersLayer.add(marker);
+            customMarkers.push(marker);
+        });
+    }
+
+    // --- 5. SEARCH & GO TO COORDS ---
+    let autoSuggestAbortController = null; // To cancel previous requests
+
+    function setupSearchAutocomplete(inputElement, listElement, callbackOnSelect) {
+         inputElement.addEventListener('input', function() {
+             const query = inputElement.value;
+             listElement.innerHTML = ''; // Clear previous suggestions
+             if (query.length < 3) return; // Don't search for very short strings
+
+             // Abort previous request if any
+             if (autoSuggestAbortController) {
+                 autoSuggestAbortController.abort();
+             }
+             autoSuggestAbortController = new AbortController();
+             const signal = autoSuggestAbortController.signal;
+
+             mappls.services.autosuggest({ query: query, // Mappls autosuggest API
+                filter: 'cop:IND', // Optionally bias towards India
+                hyperlocal: true,
+                signal: signal
+             }, function(err, response) {
+                 if (err && err.name !== 'AbortError') { console.error("Autosuggest Error:", err); return; }
+                 if (response && response.suggestedLocations) {
+                     response.suggestedLocations.slice(0, 5).forEach(item => { // Show top 5
+                         const li = document.createElement('li');
+                         li.textContent = item.placeName + (item.placeAddress ? `, ${item.placeAddress}` : '');
+                         li.style.cursor = 'pointer';
+                         li.style.padding = '3px';
+                         li.onclick = function() {
+                             inputElement.value = li.textContent; // Set input value
+                             listElement.innerHTML = ''; // Clear suggestions
+                             if(callbackOnSelect) callbackOnSelect(item); // Call callback if provided
+                         };
+                         li.onmouseover = () => li.style.backgroundColor = '#f0f0f0';
+                         li.onmouseout = () => li.style.backgroundColor = '';
+                         listElement.appendChild(li);
+                     });
+                 }
+             });
+         });
+          // Clear suggestions when clicking outside
+          document.addEventListener('click', (e) => {
+              if (!inputElement.contains(e.target) && !listElement.contains(e.target)) {
+                 listElement.innerHTML = '';
+             }
+          });
+    }
+
+    function performSearch(selectedSuggestion) {
+         if (selectedSuggestion && selectedSuggestion.eLoc) {
+             // If a suggestion with eLoc was selected, geocode it
+             mappls.services.geocode({ eLoc: selectedSuggestion.eLoc }, function(err, response) {
+                 if(err) { alert("Geocoding failed for selection."); return; }
+                 if (response && response.results && response.results.length > 0) {
+                     const result = response.results[0];
+                     const coords = [result.latitude, result.longitude];
+                     map.flyTo({ center: coords, zoom: 15 });
+                      new mappls.Popup()
+                          .setLngLat(coords.reverse()) // Mappls Popup needs [lng, lat]
+                          .setHTML(`<b>${result.formatted_address}</b>`)
+                          .addTo(map);
+                 }
+             });
+         } else {
+             // Fallback: Geocode the raw text input
+             const query = searchInput.value;
+             if (!query) return;
+             mappls.services.geocode({ address: query }, function(err, response) {
+                  suggestionsList.innerHTML = ''; // Clear suggestions on search
+                  if (err) { alert("Error searching location."); return; }
+                  if (response && response.results && response.results.length > 0) {
+                       const result = response.results[0];
+                       const coords = [result.latitude, result.longitude];
+                       map.flyTo({ center: coords, zoom: 15 });
+                       new mappls.Popup()
+                          .setLngLat(coords.reverse())
+                          .setHTML(`<b>${result.formatted_address}</b>`)
+                          .addTo(map);
+                  } else {
+                      alert("Location not found.");
+                  }
+             });
+         }
+    }
+
+    // --- Go to Coords ---
+    function gotoCoords() {
+        const lat = parseFloat(gotoLatInput.value);
+        const lon = parseFloat(gotoLonInput.value);
+        if (!isNaN(lat) && !isNaN(lon) && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180) {
+            map.flyTo({ center: [lat, lon], zoom: 15 });
+             new mappls.Popup()
+                .setLngLat([lon, lat])
+                .setHTML(`Coords: ${lat.toFixed(5)}, ${lon.toFixed(5)}`)
+                .addTo(map);
+        } else {
+            alert("Invalid coordinates.");
+        }
+    }
+
+
+    // --- 6. ROUTE FINDING ---
+    let startEloc = null; // Store eLoc for start/end
+    let endEloc = null;
+
+    async function getMapplsRoute() {
+        const startQuery = routeStartInput.value;
+        const endQuery = routeEndInput.value;
+        if (!startQuery || !endQuery) { alert("Please enter both start and end locations."); return; }
+        if (!mappls.key || mappls.key === "YOUR_MAPPLS_REST_API_KEY") { alert("Mappls API key not found."); return; }
+
+        routeButton.innerText = "Routing...";
+        routeButton.disabled = true;
+        routeLayer.clear();
+        routeInfoDiv.innerText = '';
+
+        try {
+            // Use eLoc if available from autosuggest, otherwise use the text query
+            const startParam = startEloc ? { eLoc: startEloc } : { address: startQuery };
+            const endParam = endEloc ? { eLoc: endEloc } : { address: endQuery };
+
+            mappls.services.direction({
+                origin: startParam,
+                destination: endParam,
+                resource: 'route_adv', // Use advanced routing for better results
+                profile: 'driving',    // Options: driving, walking, biking
+                overview: 'simplified' // 'full' or 'simplified' polyline
+            }, function(err, response) {
+                if (err) { throw new Error(`Mappls Direction Error: ${err.message || err}`); }
+                if (response && response.routes && response.routes.length > 0) {
+                    const route = response.routes[0];
+                    const routeGeometry = route.geometry; // Mappls returns array of [lng, lat] pairs
+
+                    // Convert [lng, lat] to [lat, lng] for Mappls Polyline
+                    const latLngPoints = routeGeometry.map(p => [p[1], p[0]]);
+
+                    const routeLine = new mappls.Polyline({
+                        map: map,
+                        path: latLngPoints,
+                        strokeColor: 'dodgerblue',
+                        strokeWeight: 5,
+                        strokeOpacity: 0.7
+                    });
+                    routeLayer.add(routeLine); // Add polyline to the layer
+
+                     // Fit map to route bounds
+                    const bounds = routeLine.getBounds();
+                    map.fitBounds(bounds, { padding: 50 }); // Add padding
+
+                    // Display route info
+                    const distanceKm = (route.distance / 1000).toFixed(1);
+                    const durationMin = Math.round(route.duration / 60);
+                    routeInfoDiv.innerText = `Distance: ${distanceKm} km, Duration: ${durationMin} min`;
+
+                } else {
+                    throw new Error("No route found.");
+                }
+                routeButton.innerText = "Get Route";
+                routeButton.disabled = false;
+                startEloc = null; // Reset eLocs after search
+                endEloc = null;
+            });
+
+        } catch (error) {
+            console.error("Routing failed:", error);
+            alert(`Could not find route: ${error.message}`);
+            routeButton.innerText = "Get Route";
+            routeButton.disabled = false;
+            startEloc = null; endEloc = null;
+        }
+    }
+
+    // --- 7. REAL-TIME TRACKING DEMO --- (Same logic, use Mappls marker)
+    let truckMarker = null;
+    let demoRoute = [[28.5355, 77.3910],[28.5350, 77.3900],[28.5345, 77.3890],[28.5340, 77.3880],[28.5335, 77.3870]];
+    let routeIndex = 0;
+    let simulationInterval = null;
+
+    // Listen for layer add/remove using map events (Mappls might not have direct layer events)
+    // We'll manage visibility based on layer control state if possible, or manual toggle
+    // For simplicity, let's assume it starts when added to map via control
+    // TODO: Need a better way to detect layer visibility changes in Mappls LayerControl
+
+    function startTrackingSimulation() {
+        if (!map.hasLayer(trackingLayer)) return; // Only run if layer is visible
+
+        if (truckMarker === null) {
+            truckMarker = new mappls.Marker({
+                 position: demoRoute[0],
+                 map: map,
+                 fitbounds: false,
+                 title: "Delivery Truck 123",
+                 icon_options: { html: '🚚', iconSize: [30, 30] } // Use emoji icon
+            });
+            trackingLayer.add(truckMarker); // Add marker to its layer
+        }
+        if (!simulationInterval) {
+            simulationInterval = setInterval(() => {
+                routeIndex = (routeIndex + 1) % demoRoute.length;
+                truckMarker.setPosition(demoRoute[routeIndex]);
+            }, 2000);
+        }
+    }
+    function stopTrackingSimulation() {
+         if (simulationInterval) {
+            clearInterval(simulationInterval);
+            simulationInterval = null;
+        }
+    }
+    // Note: Manually call start/stop based on LayerControl interactions if needed.
+
+
+    // --- 8. POINTS OF INTEREST (POI) SEARCH ---
+    let currentPoiMarkers = []; // Keep track of POI markers
+
+    async function findMapplsPOIs() {
+        const category = poiCategoryInput.value.trim();
+        if (!category) { alert("Please enter a POI category."); return; }
+        if (!mappls.key) { alert("Mappls API key not found."); return; }
+
+        findPoiBtn.innerText = "Searching...";
+        findPoiBtn.disabled = true;
+        poiLayer.clear(); // Clear previous POIs
+        poiResultsList.innerHTML = '';
+        currentPoiMarkers = [];
+
+        try {
+            const center = map.getCenter();
+
+            mappls.services.nearby({
+                keyword: category,
+                refLocation: { lat: center.lat, lng: center.lng },
+                 radius: 5000 // Search radius in meters
+            }, function(err, response) {
+                if (err) { throw new Error(`Mappls Nearby Error: ${err.message || err}`); }
+
+                if (response && response.suggestedLocations && response.suggestedLocations.length > 0) {
+                     response.suggestedLocations.forEach(poi => {
+                        const coords = [poi.latitude, poi.longitude];
+                        const poiMarker = new mappls.Marker({
+                            position: coords,
+                            map: map,
+                            fitbounds: false,
+                            title: poi.placeName,
+                             icon_options: { color: '#E74C3C' } // Red marker for POIs
+                        });
+                        poiLayer.add(poiMarker); // Add to POI layer
+                        currentPoiMarkers.push(poiMarker);
+
+                        // Add to list in info box
+                        const li = document.createElement('li');
+                        li.textContent = poi.placeName;
+                        li.style.cursor = 'pointer';
+                         li.onclick = () => { map.flyTo({ center: coords, zoom: 16 }); poiMarker.openPopup(); }; // Fly to POI on list click
+                        poiResultsList.appendChild(li);
+
+                         // Add popup info
+                         poiMarker.bindPopup(`<b>${poi.placeName}</b><br>${poi.placeAddress || ''}`);
+
+                    });
+                    alert(`Found ${response.suggestedLocations.length} results for '${category}'.`);
+
+                } else {
+                    alert(`No '${category}' found nearby.`);
+                }
+                findPoiBtn.innerText = "Find Near Map Center";
+                findPoiBtn.disabled = false;
+            });
+
+        } catch (error) {
+            console.error("POI search failed:", error);
+            alert(`Could not find POIs: ${error.message}`);
+            findPoiBtn.innerText = "Find Near Map Center";
+            findPoiBtn.disabled = false;
+        }
+    }
+
+
+    // --- 9. EVENT LISTENERS SETUP ---
+    // Moved here to ensure map is loaded first
+    function setupEventListeners() {
+        map.on('click', handleMapClick); // Map click listener
+        addPointBtn.addEventListener('click', () => {
+             isAddPointMode = !isAddPointMode;
+             addPointBtn.innerText = isAddPointMode ? "Click map to place point" : "Add a Custom Point";
+             addPointBtn.style.backgroundColor = isAddPointMode ? "#28a745" : "";
+             iconSelectDiv.style.display = isAddPointMode ? 'block' : 'none';
+             // Mappls way to disable map click interaction for drawing/other tools might be needed
+             // if (isAddPointMode) drawingManager.setDrawingMode(null); // Disable drawing if adding point
+        });
+        clearPointsBtn.addEventListener('click', () => {
+            if (confirm("Clear ALL saved points?")) {
+                localStorage.removeItem('myMapplsMarkers');
+                savedMarkersLayer.clear();
+                customMarkers = [];
+            }
+        });
+        searchButton.addEventListener('click', () => performSearch());
+        searchInput.addEventListener('keypress', (e) => { if (e.key === 'Enter') performSearch(); });
+        setupSearchAutocomplete(searchInput, suggestionsList, performSearch); // Setup general search auto-suggest
+
+        gotoCoordsBtn.addEventListener('click', gotoCoords);
+        routeButton.addEventListener('click', getMapplsRoute);
+        // Setup autosuggest for routing inputs
+        setupSearchAutocomplete(routeStartInput, routeStartSuggestions, (item) => { startEloc = item.eLoc; });
+        setupSearchAutocomplete(routeEndInput, routeEndSuggestions, (item) => { endEloc = item.eLoc; });
+
+        findPoiBtn.addEventListener('click', findMapplsPOIs);
+        weatherOpacitySlider.addEventListener('input', setWeatherOpacity);
+    }
+
+    // --- Run Initialization ---
+    initializeMap();
+
+    // --- END OF SCRIPT ---
+    </script>
+</body>
+</html>
