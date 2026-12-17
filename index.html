@@ -374,18 +374,20 @@
     }
 
     // --- 5. SEARCH & GO TO COORDS ---
-    let autoSuggestAbortController = null; // To cancel previous requests
+
 
     function setupSearchAutocomplete(inputElement, listElement, callbackOnSelect) {
+         let autoSuggestAbortController = null;
          inputElement.addEventListener('input', function() {
              const query = inputElement.value;
              listElement.innerHTML = ''; // Clear previous suggestions
-             if (query.length < 3) return; // Don't search for very short strings
+
 
              // Abort previous request if any
              if (autoSuggestAbortController) {
                  autoSuggestAbortController.abort();
              }
+             if (query.trim().length < 3) return;
              autoSuggestAbortController = new AbortController();
              const signal = autoSuggestAbortController.signal;
 
@@ -394,6 +396,7 @@
                 hyperlocal: true,
                 signal: signal
              }, function(err, response) {
+                 if (signal.aborted) return;
                  if (err && err.name !== 'AbortError') { console.error("Autosuggest Error:", err); return; }
                  if (response && response.suggestedLocations) {
                      response.suggestedLocations.slice(0, 5).forEach(item => { // Show top 5
@@ -416,6 +419,7 @@
           // Clear suggestions when clicking outside
           document.addEventListener('click', (e) => {
               if (!inputElement.contains(e.target) && !listElement.contains(e.target)) {
+                 autoSuggestAbortController?.abort();
                  listElement.innerHTML = '';
              }
           });
@@ -431,7 +435,7 @@
                      const coords = [result.latitude, result.longitude];
                      map.flyTo({ center: coords, zoom: 15 });
                       new mappls.Popup()
-                          .setLngLat(coords.reverse()) // Mappls Popup needs [lng, lat]
+                          .setLngLat([coords[1], coords[0]]) // Mappls Popup needs [lng, lat]
                           .setHTML(`<b>${result.formatted_address}</b>`)
                           .addTo(map);
                  }
@@ -448,7 +452,7 @@
                        const coords = [result.latitude, result.longitude];
                        map.flyTo({ center: coords, zoom: 15 });
                        new mappls.Popup()
-                          .setLngLat(coords.reverse())
+                          .setLngLat([coords[1], coords[0]])
                           .setHTML(`<b>${result.formatted_address}</b>`)
                           .addTo(map);
                   } else {
@@ -460,9 +464,9 @@
 
     // --- Go to Coords ---
     function gotoCoords() {
-        const lat = parseFloat(gotoLatInput.value);
-        const lon = parseFloat(gotoLonInput.value);
-        if (!isNaN(lat) && !isNaN(lon) && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180) {
+        const lat = Number(gotoLatInput.value);
+        const lon = Number(gotoLonInput.value);
+        if (gotoLatInput.value.trim() && gotoLonInput.value.trim() && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180) {
             map.flyTo({ center: [lat, lon], zoom: 15 });
              new mappls.Popup()
                 .setLngLat([lon, lat])
@@ -677,6 +681,8 @@
         gotoCoordsBtn.addEventListener('click', gotoCoords);
         routeButton.addEventListener('click', getMapplsRoute);
         // Setup autosuggest for routing inputs
+        routeStartInput.addEventListener('input', () => { startEloc = null; });
+        routeEndInput.addEventListener('input', () => { endEloc = null; });
         setupSearchAutocomplete(routeStartInput, routeStartSuggestions, (item) => { startEloc = item.eLoc; });
         setupSearchAutocomplete(routeEndInput, routeEndSuggestions, (item) => { endEloc = item.eLoc; });
 
